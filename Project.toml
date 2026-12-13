@@ -1,6 +1,6 @@
 name = "TrimCheck"
 uuid = "f940d764-e397-4179-96e0-76ce55cfe39b"
-version = "0.1.5"
+version = "0.1.6"
 authors = ["Yury Nuzhdin <nuzhdin.urii@gmail.com>"]
 
 [deps]
@@ -22,4 +22,4 @@ Pkg = "1"
 ProgressMeter = "1.11.0"
 Serialization = "1.11.0"
 Test = "1"
-julia = "1.12 - 1.14"
+julia = "1.12 - 1.15"
