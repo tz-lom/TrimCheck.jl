@@ -6,6 +6,7 @@
 
 - Showing a verification error when `Compiler` does not define `TrimVerifier.mapssavaluetypes` (Julia 1.13)
 - Validation on Julia 1.14, where `Compiler` no longer defines `TRIM_SAFE` nor runs the verifier during inference
+- Printing of colored types on Julia 1.14
 
 ## [0.1.5]
 
