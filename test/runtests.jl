@@ -74,6 +74,10 @@ using TrimCheck: validate
         str = String(take!(buffer))
         expected = "\e[31mTuple{\e[92mInt64\e[39m, \e[31mAny\e[39m, \e[92mUnion{\e[92mInt16\e[39m, \e[92mInt32\e[39m, \e[92mInt64\e[39m, \e[92mInt8\e[39m}\e[39m, \e[33mUnion{\e[92mInt16\e[39m, \e[92mInt32\e[39m, \e[92mInt64\e[39m, \e[92mInt8\e[39m, \e[92mUInt8\e[39m, \e[31mVector\e[39m}\e[39m}\e[39m"
         @test str == expected
+
+        # an alias is colored by the type it stands for, here a `UnionAll` and not its `Union` body
+        show(TrimCheck.ColorfullTypes(io), VecOrMat)
+        @test !contains(String(take!(buffer)), "\e[92m")
     end
 
     @testset "@validate macro" begin

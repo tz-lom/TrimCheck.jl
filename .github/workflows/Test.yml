@@ -21,7 +21,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macOS-latest]
-        version: ['1.12', '1.12.6', '1.13']
+        version: ['1.12', '1.12.6', '1.13', '1.14']
         experimental: [false]
         include:
         - version: 'pre'

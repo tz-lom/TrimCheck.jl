@@ -36,31 +36,50 @@ end
 function Base.show(io::ColorfullTypesIO, x::Type)
     buffer = IOBuffer()
     ctx = IOContext(ColorfullTypes(buffer), io)
-    invoke(Base.show, Tuple{IO,DataType}, ctx, x)
+    invoke(Base.show, Tuple{IO,Type}, ctx, x)
     paint_type(io, String(take!(buffer)), x)
 end
-function Base.show_typealias(
-    io::ColorfullTypesIO,
+function show_painted_typealias(
+    print_alias,
+    io::IO,
     name::GlobalRef,
-    x::Type,
     env::Base.SimpleVector,
     wheres::Vector,
 )
-    properx = Base.makeproper(io, x)
-    aliases, _ = Base.make_typealiases(properx)
-    alias = first(filter(a -> a[1] == name, aliases))
+    alias = getglobal(name.mod, name.name)
+    # Has to precede printing, which removes the elided variables from `wheres`
+    type = isempty(env) ? alias : foldr(UnionAll, wheres; init = alias{env...})
     buffer = IOBuffer()
-    ctx = IOContext(ColorfullTypes(buffer), io)
-    invoke(
-        Base.show_typealias,
-        Tuple{IO,GlobalRef,Type,Base.SimpleVector,Vector},
-        ctx,
-        name,
-        x,
-        env,
-        wheres,
-    )
-    paint_type(io, String(take!(buffer)), alias[3])
+    print_alias(IOContext(ColorfullTypes(buffer), io))
+    paint_type(io, String(take!(buffer)), type)
+end
+
+# Julia 1.14 dropped the type argument. An override of a signature that `Base` does not call is
+# silently ignored, so the one in use is overridden.
+@static if hasmethod(
+    Base.show_typealias,
+    Tuple{IO,GlobalRef,Type,Base.SimpleVector,Vector},
+)
+    Base.show_typealias(
+        io::ColorfullTypesIO,
+        name::GlobalRef,
+        x::Type,
+        env::Base.SimpleVector,
+        wheres::Vector,
+    ) = show_painted_typealias(io, name, env, wheres) do ctx
+        signature = Tuple{IO,GlobalRef,Type,Base.SimpleVector,Vector}
+        invoke(Base.show_typealias, signature, ctx, name, x, env, wheres)
+    end
+else
+    Base.show_typealias(
+        io::ColorfullTypesIO,
+        name::GlobalRef,
+        env::Base.SimpleVector,
+        wheres::Vector,
+    ) = show_painted_typealias(io, name, env, wheres) do ctx
+        signature = Tuple{IO,GlobalRef,Base.SimpleVector,Vector}
+        invoke(Base.show_typealias, signature, ctx, name, env, wheres)
+    end
 end
 
 # Copy-pasted code to override type coloring behavior in method signature printing

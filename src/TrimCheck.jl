@@ -36,41 +36,36 @@ end
 
 include("show.jl")
 
-function hook_verify_typeinf_trim(call)
-    original_methods = methods(TrimVerifier.verify_typeinf_trim)
-    # Capture verify_typeinf_trim implementation to collect errors instead of printing them
-    code = quote
-        function verify_typeinf_trim(io::IO, codeinfos::Vector{Any}, onlywarn::Bool)
-            errors, parents = get_verify_typeinf_trim(codeinfos)
+# Inference and verification are run as two explicit steps instead of relying on
+# `typeinf_ext_toplevel` to call the verifier: whether it does so depends on the `Compiler`
+# release, and where it does not, every call would silently pass.
+#
+# Only the inference entry point differs between releases. Its signature is tested rather than
+# `VERSION`, because it also changed between prereleases of the same Julia version. An unknown
+# signature must stay an error.
+@static if hasmethod(
+    Compiler.typeinf_ext_toplevel,
+    Tuple{Vector{Any},Vector{UInt},Bool,Bool},
+)
+    infer_for_trim(entrypoints, worlds) =
+        Compiler.typeinf_ext_toplevel(entrypoints, worlds, true, false)
+elseif hasmethod(
+    Compiler.typeinf_ext_toplevel,
+    Tuple{Vector{Any},Vector{UInt},UInt8,Bool},
+)
+    # `TRIM_UNSAFE` infers exactly like `TRIM_SAFE`, but leaves out the verification
+    infer_for_trim(entrypoints, worlds) =
+        Compiler.typeinf_ext_toplevel(entrypoints, worlds, Compiler.TRIM_UNSAFE, false)
+else
+    infer_for_trim(entrypoints, worlds) =
+        Compiler.typeinf_ext_toplevel(entrypoints, worlds, Compiler.TRIM_UNSAFE)
+end
 
-            if !isempty(errors)
-                throw($TrimVerificationErrors(errors, parents))
-            end
-        end
-    end
-
-    out = stderr
-    rd, wr = Base.redirect_stderr()
-    impl = Base.eval(TrimVerifier, code)
-    try
-        Base.redirect_stderr(out)
-        close(wr)
-        msg = read(rd, String)
-        if msg != "" &&
-           match(
-            r"^WARNING: Method definition verify_typeinf_trim\(.+?\) in module .+ overwritten [^\n]+\n$"s,
-            msg,
-        ) === nothing
-            error(
-                "Failed to override verify_typeinf_trim, unexpected warning: $msg\n\nMethods: $original_methods",
-            )
-        end
-        invokelatest(call)
-    finally
-        Base.delete_method(
-            only(methods(TrimVerifier.verify_typeinf_trim, (IO, Vector{Any}, Bool))),
-        )
-    end
+function verify_trim(ret_type, sig)
+    inferred = infer_for_trim(Any[Core.svec(ret_type, sig)], [Base.get_world_counter()])
+    # Some releases return the code alone, others an `svec` starting with it
+    codeinfos = inferred isa Core.SimpleVector ? inferred[1] : inferred
+    return TrimVerifier.get_verify_typeinf_trim(codeinfos)
 end
 
 function warn_julia_options()
@@ -105,36 +100,16 @@ function validate_function(
         @assert length(ret_types) == 1
         ret_type = ret_types[1]
 
-        try
-            hook_verify_typeinf_trim() do
-                @static if hasmethod(
-                    Compiler.typeinf_ext_toplevel,
-                    Tuple{Vector{Any},Vector{UInt},UInt8,Bool},
-                ) # From 1.13 ABI got extra Bool argument
-                    Compiler.typeinf_ext_toplevel(
-                        Any[Core.svec(ret_type, Tuple{typeof(func),args...})],
-                        [Base.get_world_counter()],
-                        Compiler.TRIM_SAFE,
-                        false,
-                    )
-                else
-                    Compiler.typeinf_ext_toplevel(
-                        Any[Core.svec(ret_type, Tuple{typeof(func),args...})],
-                        [Base.get_world_counter()],
-                        Compiler.TRIM_SAFE,
-                    )
-                end
-            end
-        catch err
-            if err isa TrimVerificationErrors
-                return ValidationResult(
-                    call,
-                    TrimVerificationErrors(err; warnings_limit, errors_limit),
-                )
-            else
-                # @warn "e" err
-                throw(err)
-            end
+        errors, parents = verify_trim(ret_type, Tuple{typeof(func),args...})
+        if !isempty(errors)
+            return ValidationResult(
+                call,
+                TrimVerificationErrors(
+                    TrimVerificationErrors(errors, parents);
+                    warnings_limit,
+                    errors_limit,
+                ),
+            )
         end
         return ValidationResult(call, nothing)
     catch err
